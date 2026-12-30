@@ -1,0 +1,24 @@
+Convx Desktop is a community desktop port of Convx (https://github.com/cosmictaserdev-creator/Convx),
+maintained by Aryan (Cosmic Taser), licensed under the GNU General Public License v3.0.
+
+## Upstream Project Attribution
+
+- **Convx** by Aryan (`cosmictaserdev-creator`) — https://github.com/cosmictaserdev-creator/Convx (GPL-3.0)
+  Original Android app architecture, InnerTube client chain, lyrics providers, Spotify Pathfinder integration,
+  Liquid Glass design language, and bundled typography.
+
+## Upstream Convx Credits (preserved per GPL-3.0 NOTICE)
+
+- **Vivi Music** by vivizzz007 — https://github.com/vivizzz007/vivi-music (GPL-3.0)
+- **Mochy Music** by realidkroo — https://github.com/realidkroo/Mochy-Music (GPL-3.0)
+- **BitChord** by kushagrasinghx — https://github.com/kushagrasinghx/BitChord (GPL-3.0)
+- **Flamingo** by Yos-X — https://github.com/shouryadixitisverycool/Flamingo (GPL-3.0)
+- **MeloX-Android** by lladlam — https://github.com/lladlam/MeloX-Android (GPL-3.0)
+- **Square** by Lelonio — https://github.com/Lelonio/Square (GPL-3.0)
+- **compose-hig** by ienground — https://github.com/ienground/compose-hig (Apache-2.0)
+
+## Additional Desktop Libraries
+
+- **miniaudio** by David Reid (`mackron/miniaudio`) — MIT-0 / Public Domain (used for cross-platform audio output in `desktop-rust/csrc/`)
+- **Symphonia** — MPL-2.0 (pure-Rust audio decoding in `desktop-rust/`)
+- **egui / eframe / wgpu** — MIT / Apache-2.0 (GPU-accelerated cross-platform UI in `desktop-rust/`)

@@ -1,0 +1,27 @@
+# Build outputs
+.build/
+macos/.build/
+macos/dist/
+desktop-rust/target/
+desktop-rust/dist/
+dist/
+release-assets/
+
+# Archives & packaged apps
+*.app/
+*.zip
+*.tar.gz
+*.dmg
+*.exe
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.log
+
+# Local secrets / user sessions
+*.json.local
+.env
