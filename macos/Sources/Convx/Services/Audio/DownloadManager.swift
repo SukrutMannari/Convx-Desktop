@@ -91,8 +91,9 @@ public final class DownloadManager: ObservableObject {
                         knownTotal = parsedTotal
                     }
                     if data.isEmpty { break }
-                    try handle.write(contentsOf: data)
-                    pos += Int64(data.count)
+                    let writeData = (pos == 0) ? RangedStreamResourceLoader.patchFragmentedMP4Header(data) : data
+                    try handle.write(contentsOf: writeData)
+                    pos += Int64(writeData.count)
                     if knownTotal > 0 {
                         let frac = min(0.99, Double(pos) / Double(knownTotal))
                         await MainActor.run { self.activeProgress[track.id] = frac }

@@ -122,12 +122,17 @@ private enum ConvxSelfTest {
                     throw err ?? NSError(domain: "ConvxSelfTest", code: -3, userInfo: [NSLocalizedDescriptionKey: "AVPlayerItem failed after seek"])
                 }
             }
+            let itemDur = await MainActor.run { item.duration.seconds }
             await MainActor.run { testPlayer.pause() }
             loader.cancelAll()
+            let expectedDur = stream.durationSeconds ?? 203.0
+            guard itemDur.isFinite && abs(itemDur - expectedDur) < 4.0 else {
+                throw NSError(domain: "ConvxSelfTest", code: -4, userInfo: [NSLocalizedDescriptionKey: "Duration mismatch! AVPlayerItem.duration=\(itemDur)s vs expected=\(expectedDur)s"])
+            }
             guard playedSeconds > 0.5 && postSeekTime > 115.3 else {
                 throw NSError(domain: "ConvxSelfTest", code: -2, userInfo: [NSLocalizedDescriptionKey: "AVPlayer did not advance playback/seek (start=\(playedSeconds)s, postSeek=\(postSeekTime)s, status=\(item.status.rawValue))"])
             }
-            print("[PASS] Live AVPlayer + EQ Tap Playback & Mid-Track Seek Verified: 0s->\(String(format: "%.2f", playedSeconds))s, seek@115s->\(String(format: "%.2f", postSeekTime))s (eqMix=\(eqMix != nil))")
+            print("[PASS] Live AVPlayer + EQ Tap Playback, Exact 1x Duration & Mid-Track Seek Verified: dur=\(String(format: "%.2f", itemDur))s (expected \(String(format: "%.1f", expectedDur))s), 0s->\(String(format: "%.2f", playedSeconds))s, seek@115s->\(String(format: "%.2f", postSeekTime))s (eqMix=\(eqMix != nil))")
 
             let testTrack = Track(id: "fHI8X4OXluQ", title: "Blinding Lights", artists: [ArtistRef(name: "The Weeknd")], album: AlbumRef(name: "After Hours", browseId: "MPREb_TH6Wut5eTMQ"), durationSeconds: 200)
             if let lyrics = await LyricsService.shared.fetchLyrics(for: testTrack) {

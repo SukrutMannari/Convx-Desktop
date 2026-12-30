@@ -129,7 +129,24 @@ public final class RangedStreamResourceLoader: NSObject, AVAssetResourceLoaderDe
             return
         }
 
-        // 3. Serve from headCache if available for ultra-fast metadata & start
+        // 3. Always warm & patch the 64 KB head cache first so AVFoundation's initial 2-byte probe
+        //    and moov parse ALWAYS see the spec-compliant patched fragmented MP4 header (fixes 2x duration!).
+        if pos < 65_536 && getHeadCache() == nil {
+            let headEnd = min(totalLen - 1, 65_535)
+            do {
+                let rawHead = try await fetchRange(start: 0, end: headEnd)
+                if Task.isCancelled || loadingRequest.isCancelled { return }
+                if !rawHead.isEmpty {
+                    setHeadCache(Self.patchFragmentedMP4Header(rawHead))
+                }
+            } catch {
+                if !Task.isCancelled && !loadingRequest.isCancelled {
+                    loadingRequest.finishLoading(with: error)
+                }
+                return
+            }
+        }
+
         if let cached = getHeadCache(), pos < Int64(cached.count) {
             let availEnd = min(end, Int64(cached.count) - 1)
             let slice = cached.subdata(in: Int(pos)..<(Int(availEnd) + 1))
@@ -146,12 +163,13 @@ public final class RangedStreamResourceLoader: NSObject, AVAssetResourceLoaderDe
             if Task.isCancelled || loadingRequest.isCancelled { return }
             let chunkEnd = min(end, pos + chunkSize - 1)
             do {
-                let data = try await fetchRange(start: pos, end: chunkEnd)
+                let rawData = try await fetchRange(start: pos, end: chunkEnd)
                 if Task.isCancelled || loadingRequest.isCancelled { return }
-                guard !data.isEmpty else {
+                guard !rawData.isEmpty else {
                     loadingRequest.finishLoading()
                     return
                 }
+                let data = (pos == 0) ? Self.patchFragmentedMP4Header(rawData) : rawData
                 if pos == 0 && getHeadCache() == nil {
                     setHeadCache(data)
                 }
@@ -178,7 +196,7 @@ public final class RangedStreamResourceLoader: NSObject, AVAssetResourceLoaderDe
         do {
             let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
-            if !data.isEmpty { setHeadCache(data) }
+            if !data.isEmpty { setHeadCache(Self.patchFragmentedMP4Header(data)) }
             if let cr = http.value(forHTTPHeaderField: "Content-Range"),
                let totalStr = cr.components(separatedBy: "/").last,
                let total = Int64(totalStr), total > 0 {
@@ -235,5 +253,89 @@ public final class RangedStreamResourceLoader: NSObject, AVAssetResourceLoaderDe
         if headCache == nil && data.count <= 1_048_576 {
             headCache = data
         }
+    }
+
+    /// Fixes YouTube DASH fragmented MP4 (`mp4f`) 2x duration bug in Apple's AVFoundation.
+    /// Per ISO/IEC 14496-12, when `moov` contains `mvex` (movie fragments), `mvhd`/`tkhd`/`mdhd`
+    /// duration must be 0 because all samples live in `moof` boxes. YouTube writes the full track
+    /// duration into both `moov` AND the `moof` fragments, causing AVFoundation to sum them (2x).
+    /// Zeroing those fields in-place keeps identical byte offsets and yields exact 1x duration.
+    public static func patchFragmentedMP4Header(_ data: Data) -> Data {
+        guard data.count >= 32 else { return data }
+        var bytes = [UInt8](data)
+        let n = bytes.count
+
+        func readU32(_ offset: Int) -> Int {
+            (Int(bytes[offset]) << 24)
+                | (Int(bytes[offset + 1]) << 16)
+                | (Int(bytes[offset + 2]) << 8)
+                | Int(bytes[offset + 3])
+        }
+        func boxType(_ offset: Int) -> String {
+            String(bytes: bytes[offset..<(offset + 4)], encoding: .isoLatin1) ?? ""
+        }
+
+        // Locate top-level `moov` box
+        var moovStart = -1
+        var moovEnd = -1
+        var i = 0
+        while i + 8 <= n {
+            let sz = readU32(i)
+            guard sz >= 8 && i + sz <= n else { break }
+            if boxType(i + 4) == "moov" {
+                moovStart = i + 8
+                moovEnd = i + sz
+                break
+            }
+            i += sz
+        }
+        guard moovStart >= 0 else { return data }
+
+        // Only patch when `mvex` (movie extends / fragmented MP4) is present inside `moov`
+        var hasMvex = false
+        var j = moovStart
+        while j + 8 <= moovEnd {
+            let sz = readU32(j)
+            guard sz >= 8 && j + sz <= moovEnd else { break }
+            if boxType(j + 4) == "mvex" {
+                hasMvex = true
+                break
+            }
+            j += sz
+        }
+        guard hasMvex else { return data }
+
+        func zeroDurations(from start: Int, to end: Int) {
+            var p = start
+            while p + 8 <= end {
+                let sz = readU32(p)
+                guard sz >= 8 && p + sz <= end else { break }
+                let typ = boxType(p + 4)
+                switch typ {
+                case "mvhd", "mdhd":
+                    let ver = bytes[p + 8]
+                    if ver == 0 && p + 28 <= end {
+                        for k in (p + 24)..<(p + 28) { bytes[k] = 0 }
+                    } else if ver == 1 && p + 40 <= end {
+                        for k in (p + 32)..<(p + 40) { bytes[k] = 0 }
+                    }
+                case "tkhd":
+                    let ver = bytes[p + 8]
+                    if ver == 0 && p + 32 <= end {
+                        for k in (p + 28)..<(p + 32) { bytes[k] = 0 }
+                    } else if ver == 1 && p + 44 <= end {
+                        for k in (p + 36)..<(p + 44) { bytes[k] = 0 }
+                    }
+                case "trak", "mdia":
+                    zeroDurations(from: p + 8, to: p + sz)
+                default:
+                    break
+                }
+                p += sz
+            }
+        }
+
+        zeroDurations(from: moovStart, to: moovEnd)
+        return Data(bytes)
     }
 }
